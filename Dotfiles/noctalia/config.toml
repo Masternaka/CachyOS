@@ -127,7 +127,7 @@ mode = "dark"
 source = "wallpaper"
 
     [theme.templates]
-    builtin_ids = [ "gtk3", "gtk4", "kcolorscheme", "qt" ]
+    builtin_ids = [ "gtk3", "gtk4", "kcolorscheme", "qt", "foot" ]
 
 [widget.Spacer]
 length = 10

@@ -21,6 +21,12 @@ Les noms de fichiers contiennent des espaces : conserver les guillemets et
 utiliser `bash`, même depuis Fish ou Zsh. Il n'est pas nécessaire de rendre les
 scripts exécutables pour les lancer ainsi.
 
+Les scripts **01 à 12 intègrent leur propre code** : aucun n'a besoin du dossier
+`scripts/` pour fonctionner. Le script 04 garde toutefois besoin de `Dotfiles/`
+à côté de lui pour déployer les configurations, et de ce chemin stable en mode
+Stow. Python 3 reste nécessaire aux scripts 04, 07 et 12. Le dossier `scripts/`
+contient seulement les outils facultatifs de diagnostic et de vérification du dépôt.
+
 ```bash
 # Ouvrir le menu Flatpak et examiner le plan.
 bash "06 - flatpak_install.sh" --dry-run
@@ -31,9 +37,9 @@ Un résultat incomplet ou un outil absent demande un examen ; il n'autorise pas
 une installation automatique. Sur une autre machine, commencer par les guides.
 
 **Ne pas lancer tous les scripts à la suite ni ajouter `sudo` partout.**
-Le script 08 applique directement son action lorsqu'il est lancé avec les droits
-et l’empreinte requis. Les commandes exactes et les confirmations
-propres aux onze scripts sont dans le [guide d'utilisation](docs/utilisation.md).
+Le script 08 exige `--apply`, une empreinte vérifiée et la confirmation
+`APPLIQUER`, avec les droits nécessaires. Les commandes exactes et les confirmations
+propres aux scripts sont dans le [guide d'utilisation](docs/utilisation.md).
 
 ## Choisir un script
 
@@ -44,15 +50,16 @@ arrière. Les commandes de ces guides sont des exemples à exécuter volontairem
 | --- | --- | --- |
 | 01 | [Activer Bluetooth, SSH et les timers](docs/systemd-services.md) | `--dry-run` pour examiner. SSH facultatif et confirmation du plan avant application. |
 | 02 | [Choisir le pare-feu ou ses règles](docs/firewalld.md) | Aperçu puis application avec `sudo` et confirmation ; peut modifier l'accès réseau. |
-| 03 | [Régler les téléchargements Pacman](docs/pacman-settings.md) | Aperçu de `ParallelDownloads` ; valeur explicite appliquée avec `sudo`, sans seconde confirmation. |
+| 03 | [Régler les téléchargements Pacman](docs/pacman-settings.md) | Aperçu de `ParallelDownloads` ; valeur explicite, aperçu et confirmation avant sauvegarde et application avec `sudo`. |
 | 04 | [Installer et configurer le terminal](docs/zsh.md) | 16 modules ; compte normal, mode copie ou Stow et accords distincts. |
 | 05 | [Installer les paquets natifs](docs/package-install.md) | Essentiels, groupes au choix ou catalogue complet. Confirmation avant la mise à jour complète. |
 | 06 | [Installer les applications Flatpak](docs/flatpak-install.md) | 13 applications ; compte normal, un accord pour le plan sélectionné. |
 | 07 | [Préparer QEMU et Virt-Manager](docs/qemu.md) | Compte normal ; confirmations pour paquets, libvirt et accès facultatif ; NAT désactivable. |
-| 08 | [Ajouter master-archrepo](docs/master-archrepo.md) | Empreinte vérifiée obligatoire ; avec `sudo`, sans simulation ni confirmation intégrée. |
+| 08 | [Ajouter master-archrepo](docs/master-archrepo.md) | Aperçu local par défaut ; empreinte vérifiée, `--apply` avec sudo et saisie d’`APPLIQUER`. |
 | 09 | [Désinstaller des applications](docs/purge-applications.md) | Simulation par défaut ; `--apply` puis saisie de `PURGER` pour agir. |
 | 10 | [Configurer les quatre disques personnels](docs/disk-setup.md) | UUID et compte propres à ce poste ; aperçu, élévation puis saisie d'`APPLIQUER`. |
 | 11 | [Installer les quatre paquets AUR](docs/aur-install.md) | Aperçu par défaut ; `--install`, revue Paru et confirmations par paquet. |
+| 12 | [Utiliser Thunar par défaut](docs/thunar-default.md) | Simulation par défaut ; Dolphin conservé, sauvegarde et confirmations avec `--apply`. |
 
 ### Installation des logiciels : quel parcours choisir ?
 
@@ -65,11 +72,13 @@ arrière. Les commandes de ces guides sont des exemples à exécuter volontairem
 - **SambaPilot et DotfilePilot via master-archrepo :** script 08, démarche
   séparée qui ajoute un dépôt tiers et modifie la confiance Pacman.
 
-Les scripts **05 et 11 refusent les dépôts tiers**, dont master-archrepo,
-ainsi que les dépôts de test. Les autres scripts ont leurs propres contrôles :
-ne pas leur attribuer automatiquement la même politique de provenance.
-Les scripts 04, 06 et 07 peuvent aussi proposer une mise à jour complète du
-système pour installer leurs prérequis manquants.
+Les transactions natives des installateurs **02, 04, 05, 06, 07, 11 et 12**
+refusent les dépôts tiers, dont master-archrepo, et les dépôts de test.
+Les préférences du script 12, sans installation, ne demandent pas de modifier
+les dépôts. Aucun de ces installateurs ne désactive un dépôt automatiquement.
+Le script 08 reste une action distincte d’ajout d’un dépôt.
+Les installations de paquets manquants peuvent comprendre une mise à jour
+complète du système, annoncée avant confirmation.
 
 ## Configurations et raccourcis
 
@@ -78,7 +87,7 @@ se trouvent dans `Dotfiles/`.
 
 | Guide | Ce qu'il permet de retrouver |
 | --- | --- |
-| [Catalogue des configurations et Stow](docs/dotfiles.md) | Les 17 paquets Stow, leurs chemins, les simulations, les conflits et le retrait des liens. |
+| [Catalogue des configurations et Stow](docs/dotfiles.md) | Les paquets Stow, leurs chemins, les simulations, les conflits et le retrait des liens. |
 | [Outils du terminal et Zsh](docs/zsh.md) | Les 16 modules, palettes Starship, alias, fichiers personnels et restauration. |
 | [Kitty](docs/kitty.md) | Thèmes, police, raccourcis et déploiement. |
 | [Fastfetch](docs/fastfetch.md) | Modules affichés, personnalisation et déploiement manuel. |
@@ -109,13 +118,12 @@ la sauvegarde ou de l’inventaire et examiner l'état obtenu avant de relancer.
 installation interrompue peut laisser des paquets ou des dépendances présents.
 Un inventaire ne remplace pas une sauvegarde système ou des données.
 
-Les onze scripts affichent un **bilan commun dans le terminal** : résultat,
+Les scripts affichent un **bilan dans le terminal** : résultat,
 actions confirmées, éléments inchangés ou ignorés, erreurs et chemins de suivi.
 Aucun fichier de rapport final n’est créé. Les sauvegardes et inventaires utiles
 au retour arrière sont conservés. Le bilan apparaît aussi après une annulation
 ou un échec interceptable. Voir
-[comment lire le bilan](docs/utilisation.md#lire-le-bilan-final). Conserver le
-dossier `scripts/` avec les scripts numérotés, car il contient `bilan.sh`.
+[comment lire le bilan](docs/utilisation.md#lire-le-bilan-final).
 
 Les scripts qui utilisent les statuts colorés affichent aussi un libellé : vert
 pour un succès, bleu pour un état déjà conforme, cyan pour un plan, jaune pour

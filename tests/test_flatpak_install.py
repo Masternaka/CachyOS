@@ -14,6 +14,7 @@ import sys
 import tempfile
 import time
 import unittest
+from fixture_support import isolate_source, checked_original
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / '06 - flatpak_install.sh'
@@ -24,6 +25,7 @@ root = Path(os.environ['FLATPAK_FIXTURE'])
 name, args = Path(sys.argv[0]).name, sys.argv[1:]
 c = json.loads((root / 'config.json').read_text())
 with (root / 'calls').open('a') as log: log.write(json.dumps([name] + args) + '\n')
+if name == 'flock': sys.exit(0)
 if name == 'uname': print('Linux'); sys.exit(0)
 if name == 'mktemp':
     if c.get('snapshot_failure'): sys.exit(1)
@@ -32,7 +34,8 @@ if name == 'sudo': os.execvp(args[0], args)
 if name == 'pacman-conf': print('core\nextra\ncachyos'); sys.exit(0)
 if name == 'pacman':
     packages = ('flatpak', 'xdg-desktop-portal', 'distrobox', 'podman', 'pipewire-audio', 'wireplumber',
-                'xdg-desktop-portal-gtk', 'xdg-desktop-portal-gnome', 'gnome-keyring')
+                'xdg-desktop-portal-gtk', 'xdg-desktop-portal-gnome', 'gnome-keyring',
+                'xdg-desktop-portal-wlr')
     missing = c.get('host_missing', []) if not (root / 'host-installed').exists() else []
     if args == ['-Qq']: print('\n'.join(pkg for pkg in packages if pkg not in missing)); sys.exit(0)
     if args == ['-Q']: print('\n'.join(pkg + ' 1' for pkg in packages if pkg not in missing)); sys.exit(0)
@@ -91,17 +94,16 @@ class FlatpakTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
-        (self.root / "scripts").mkdir()
-        (self.root / "scripts/bilan.sh").write_text((SCRIPT.parent / "scripts/bilan.sh").read_text())
         self.bin = self.root / 'bin'
         self.bin.mkdir()
         fake = self.root / 'fake'
         fake.write_text('#!' + sys.executable + '\n' + FAKE)
         fake.chmod(0o755)
-        for name in ('flatpak', 'uname', 'mktemp', 'distrobox', 'podman', 'pacman', 'pacman-conf', 'sudo'):
+        for name in ('flatpak', 'uname', 'mktemp', 'distrobox', 'podman', 'pacman', 'pacman-conf', 'flock', 'sudo'):
             (self.bin / name).symlink_to(fake)
         self.env = dict(os.environ, FLATPAK_FIXTURE=str(self.root),
-                        PATH=str(self.bin) + ':' + os.environ['PATH'], XDG_CURRENT_DESKTOP='')
+                        PATH=str(self.bin) + ':' + os.environ['PATH'],
+                        XDG_CURRENT_DESKTOP='', XDG_SESSION_DESKTOP='')
         self.config = {}
         self.state = {'remote': True, 'apps': {}}
         lines = subprocess.check_output(['/bin/bash', str(SCRIPT), '--list'], text=True).splitlines()
@@ -111,7 +113,8 @@ class FlatpakTests(unittest.TestCase):
     def run_script(self, *args, terminal=False, answers=('o',), selection='', path=SCRIPT):
         (self.root / 'config.json').write_text(json.dumps(self.config))
         (self.root / 'state.json').write_text(json.dumps(self.state))
-        cmd = ['/bin/bash', str(path), *args]
+        safe = checked_original(path, self.root)
+        cmd = ['/bin/bash', str(safe), *args]
         if not terminal:
             return subprocess.run(cmd, env=self.env, capture_output=True, text=True)
         master, slave = pty.openpty()
@@ -194,10 +197,47 @@ class FlatpakTests(unittest.TestCase):
         result = self.run_script(terminal=True)
         self.assertEqual(result.returncode, 0, result.stdout)
         self.assertEqual(result.stdout.count('[o/N]'), 1)
-        self.assertIn(['pacman', '-Syu', '--needed', '--noconfirm', '--', 'extra/podman'], self.calls())
+        self.assertIn(['pacman', '-Syu', '--needed', '--', 'extra/podman'], self.calls())
         self.assertEqual(sum(c[1] == 'install' for c in self.operations()), 13)
         snapshot, = self.root.glob('snapshot-*')
         self.assertTrue((snapshot / 'paquets-hote-apres.txt').exists())
+
+    def test_mango_portals_are_planned_without_changes_for_session_variants(self):
+        self.config['host_missing'] = ['xdg-desktop-portal-gtk', 'xdg-desktop-portal-wlr',
+                                       'gnome-keyring', 'xdg-desktop-portal-gnome']
+        for desktop, session in [('mango', ''), ('MangoWC', ''), ('MangoWM', ''),
+                                 ('wlroots:mAnGo', ''), ('', 'mango')]:
+            with self.subTest(desktop=desktop, session=session):
+                self.env.update(XDG_CURRENT_DESKTOP=desktop, XDG_SESSION_DESKTOP=session)
+                result = self.run_script('--dry-run', '--only', '2')
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn('extra/xdg-desktop-portal-gtk extra/xdg-desktop-portal-wlr extra/gnome-keyring',
+                              result.stdout)
+                self.assertNotIn('extra/xdg-desktop-portal-gnome', result.stdout)
+                self.assert_no_changes()
+
+    def test_mango_native_install_is_confirmed_and_rechecked(self):
+        self.env['XDG_CURRENT_DESKTOP'] = 'mango'
+        self.config['host_missing'] = ['xdg-desktop-portal-wlr', 'gnome-keyring']
+        result = self.run_script('--only', '2', terminal=True)
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertEqual(result.stdout.count('[o/N]'), 1)
+        self.assertIn(['pacman', '-Syu', '--needed', '--',
+                       'extra/xdg-desktop-portal-wlr', 'extra/gnome-keyring'], self.calls())
+        self.assertIn('Prérequis natifs vérifiés après la transaction.', result.stdout)
+
+    def test_session_selection_preserves_niri_and_other_desktops(self):
+        self.config['host_missing'] = ['xdg-desktop-portal-gtk', 'xdg-desktop-portal-wlr',
+                                       'gnome-keyring', 'xdg-desktop-portal-gnome']
+        for desktop in ('niri', 'GNOME', 'not-mango'):
+            with self.subTest(desktop=desktop):
+                self.env.update(XDG_CURRENT_DESKTOP=desktop, XDG_SESSION_DESKTOP='mango')
+                result = self.run_script('--dry-run', '--only', '2')
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertNotIn('extra/xdg-desktop-portal-wlr', result.stdout)
+                self.assertEqual('extra/xdg-desktop-portal-gnome' in result.stdout,
+                                 desktop == 'niri')
+                self.assert_no_changes()
 
     def test_menu_selects_only_requested_apps_and_prerequisites(self):
         self.config['host_missing'] = ['podman', 'pipewire-audio']

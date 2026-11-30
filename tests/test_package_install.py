@@ -14,6 +14,7 @@ import sys
 import tempfile
 import time
 import unittest
+from fixture_support import isolate_source, checked_original
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / '05 - package_install.sh'
@@ -56,6 +57,8 @@ if args and args[0] == '-Syu':
     (root / 'attempted').touch()
     if config.get('transaction_failure'): sys.exit(42)
     (root / 'installed').touch(); sys.exit(0)
+if args == ['-Qq']:
+    print('git'); sys.exit(0)
 if args == ['-Qqm']:
     if config.get('foreign_inventory_failure'): print('database error', file=sys.stderr)
     sys.exit(1)  # Sélection vide, cas normal en l'absence de diagnostic.
@@ -63,7 +66,8 @@ if args == ['-Qqe']: print('git'); sys.exit(0)
 if args == ['-Q']:
     if config.get('inventory_failure') and not (root / 'attempted').exists(): sys.exit(1)
     installed = packages if (root / 'installed').exists() else ['git']
-    for package in installed: print(package, '1.0')
+    for package in installed:
+        if not ((root / 'installed').exists() and package == config.get('absent_after')): print(package, '1.0')
     sys.exit(0)
 if len(args) == 2 and args[0] == '-Q':
     sys.exit(1 if args[1] == config.get('absent_after') else 0)
@@ -76,8 +80,6 @@ class PackageInstallTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
-        (self.root / "scripts").mkdir()
-        (self.root / "scripts/bilan.sh").write_text((SCRIPT.parent / "scripts/bilan.sh").read_text())
         self.bin = self.root / 'bin'
         self.bin.mkdir()
         fake = self.bin / 'fake'
@@ -88,7 +90,7 @@ class PackageInstallTests(unittest.TestCase):
         self.os_release = self.root / 'os-release'
         self.os_release.write_text('ID=cachyos\n')
         self.copy = self.root / 'script.sh'
-        self.copy.write_text(SCRIPT.read_text().replace('/etc/os-release', str(self.os_release)))
+        self.copy.write_text(isolate_source(SCRIPT.read_text().replace('/etc/os-release', str(self.os_release)), self.root))
         self.env = dict(os.environ, PACKAGE_FIXTURE=str(self.root),
                         PATH=str(self.bin) + ':' + os.environ['PATH'])
         self.config = {}
@@ -98,7 +100,7 @@ class PackageInstallTests(unittest.TestCase):
 
     def run_script(self, *args, terminal=False, selection='\n', answer='o\n', original=False):
         (self.root / 'config.json').write_text(json.dumps(self.config))
-        cmd = ['/bin/bash', str(SCRIPT if original else self.copy), *args]
+        cmd = ['/bin/bash', str(checked_original(SCRIPT, self.root) if original else self.copy), *args]
         if not terminal:
             return subprocess.run(cmd, env=self.env, capture_output=True, text=True)
         master, slave = pty.openpty()

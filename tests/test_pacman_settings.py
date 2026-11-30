@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from fixture_support import isolate_source, checked_original
 
 SCRIPT = Path(__file__).resolve().parents[1] / '03 - pacman_settings.sh'
 FAKE = r'''
@@ -64,8 +65,6 @@ class PacmanSettingsTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
-        (self.root / "scripts").mkdir()
-        (self.root / "scripts/bilan.sh").write_text((SCRIPT.parent / "scripts/bilan.sh").read_text())
         self.conf = self.root / 'pacman.conf'
         self.original = '[options]\n# Exemple conservé\n# ParallelDownloads = 5\nParallelDownloads=2\n[core]\nServer = https://example.invalid\n'
         self.conf.write_text(self.original)
@@ -87,13 +86,13 @@ class PacmanSettingsTests(unittest.TestCase):
             assert source.count(old) == 1, old
             source = source.replace(old, new, 1)
         self.script = self.root / 'script.sh'
-        self.script.write_text(source)
+        self.script.write_text(isolate_source(source, self.root))
         self.config = {}
 
-    def run_script(self, *args, original=False):
+    def run_script(self, *args, original=False, answer="o\n"):
         (self.root / 'mock.json').write_text(json.dumps(self.config))
-        return subprocess.run(['/bin/bash', str(SCRIPT if original else self.script), *args],
-                              env=self.env, input='', text=True, capture_output=True)
+        return subprocess.run(['/bin/bash', str(checked_original(SCRIPT, self.root) if original else self.script), *args],
+                              env=self.env, input=answer, text=True, capture_output=True)
 
     def saved(self):
         return list(self.backups.glob('pacman.conf.bak.*'))
@@ -101,6 +100,13 @@ class PacmanSettingsTests(unittest.TestCase):
     def assert_clean(self):
         self.assertEqual(list(self.root.glob('pacman.conf.snapshot.*')), [])
         self.assertEqual(list(self.root.glob('pacman.conf.candidate.*')), [])
+
+    def test_declining_plan_never_creates_backup_or_candidate(self):
+        result = self.run_script('--value', '8', answer='non\n')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.conf.read_text(), self.original)
+        self.assertFalse(self.backups.exists())
+        self.assert_clean()
 
     def test_decimal_value_comments_sections_and_permissions(self):
         result = self.run_script('--value', '0008')

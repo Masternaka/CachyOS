@@ -5,7 +5,6 @@ Python sont réels. Aucun changement système ni téléchargement.
 import argparse
 import contextlib
 import fcntl
-import importlib.util
 import io
 import json
 import os
@@ -15,13 +14,13 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from fixture_support import isolate_source, checked_original
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 REAL_ZSH = shutil.which('zsh')
-SPEC = importlib.util.spec_from_file_location('zsh_deploy', ROOT / 'scripts/zsh_deploy.py')
-ENGINE = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(ENGINE)
+from embedded_sources import load_python
+ENGINE = load_python('zsh_deploy', '04 - install_zsh.sh', 'CACHYOS_ZSH_PYTHON')
 FAKE = r'''
 import json, os, sys
 from pathlib import Path
@@ -32,6 +31,7 @@ with (root / 'calls').open('a') as log: log.write(json.dumps([name] + args) + '\
 if name == 'id': print('fixture' if args == ['-un'] else '1000'); sys.exit(0)
 if name == 'getent':
     print('fixture:x:1000:1000:Fixture:' + str(root / 'home') + ':' + (root / 'shell').read_text()); sys.exit(0)
+if name == 'pacman-conf': print('cachyos\ncore\nextra'); sys.exit(0)
 if name == 'pacman':
     if args[0] == '-Q':
         if args[1] in ['fzf-tab', 'zsh-fzf-tab', 'fzf-tab-git']:
@@ -102,15 +102,12 @@ class InstallZshTests(unittest.TestCase):
         self.repo = self.root / 'repo'
         self.repo.mkdir()
         shutil.copytree(ROOT / 'Dotfiles', self.repo / 'Dotfiles')
-        (self.repo / 'scripts').mkdir()
-        shutil.copyfile(ROOT / 'scripts/zsh_deploy.py', self.repo / 'scripts/zsh_deploy.py')
-        shutil.copyfile(ROOT / 'scripts/bilan.sh', self.repo / 'scripts/bilan.sh')
         source = (ROOT / '04 - install_zsh.sh').read_text().replace('[[ $EUID -ne 0 ]]', '[[ 1 -eq 1 ]]', 1)
         import shlex
         self.shells = self.root / 'shells'
         source = source.replace("SHELLS_FILE='/etc/shells'", 'SHELLS_FILE=' + shlex.quote(str(self.shells)))
         self.script = self.repo / '04 - install_zsh.sh'
-        self.script.write_text(source)
+        self.script.write_text(isolate_source(source, self.root))
         self.home = self.root / 'home'; self.home.mkdir()
         self.conf = self.home / '.zshrc'; self.conf.write_text('# Ma configuration\nexport ORIGINAL=1\n'); self.conf.chmod(0o640)
         self.original = self.conf.read_text()
@@ -119,7 +116,7 @@ class InstallZshTests(unittest.TestCase):
         self.backups = self.home / '.local/state/cachyos-zsh/backups'
         self.bin = self.root / 'bin'; self.bin.mkdir()
         fake = self.root / 'fake'; fake.write_text('#!' + sys.executable + '\n' + FAKE); fake.chmod(0o755)
-        for name in ['id', 'getent', 'flock', 'pacman', 'sudo', 'zsh', 'starship', 'chsh', 'fzf', 'zoxide', 'git',
+        for name in ['id', 'getent', 'flock', 'pacman-conf', 'pacman', 'sudo', 'zsh', 'starship', 'chsh', 'fzf', 'zoxide', 'git',
                      'yazi', 'micro', 'btop', 'tldr', 'bat', 'eza', 'rg', 'fd', 'delta', 'lazygit', 'kitty', 'foot', 'duf', 'fc-match', 'stow']:
             (self.bin / name).symlink_to(fake)
         (self.root / 'shell').write_text('/bin/bash')
@@ -237,7 +234,7 @@ class InstallZshTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn(['pacman', '-Syu', '--needed', 'duf'], self.calls())
         self.assertEqual(self.conf.read_text(), self.original)
-        self.assertEqual(json.loads((self.session() / 'journal.json').read_text())['files'], [])
+        self.assertFalse(list(self.backups.glob('deployment.*')), 'duf ne doit pas créer une sauvegarde de configurations vide')
 
     def test_duf_does_not_require_a_stow_package(self):
         result = self.run_script('--mode', 'stow', '--only', 'duf', answers='o\n')

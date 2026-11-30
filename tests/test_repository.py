@@ -5,6 +5,7 @@ import re
 import subprocess
 import unittest
 from urllib.parse import unquote
+from embedded_sources import python_source
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -32,7 +33,7 @@ class RepositoryTests(unittest.TestCase):
     def test_zsh_module_list_matches_engine(self):
         shell = (ROOT / '04 - install_zsh.sh').read_text()
         modules = re.search(r'^ALL_MODULES=\(([^)]+)\)', shell, re.M).group(1).split()
-        tree = ast.parse((ROOT / 'scripts/zsh_deploy.py').read_text())
+        tree = ast.parse(python_source('04 - install_zsh.sh', 'CACHYOS_ZSH_PYTHON'))
         engine = next(ast.literal_eval(node.value) for node in tree.body if isinstance(node, ast.Assign)
                       and any(isinstance(t, ast.Name) and t.id == 'MODULES' for t in node.targets))
         self.assertEqual(modules, list(engine))

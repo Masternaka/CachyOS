@@ -66,3 +66,9 @@ Les tests utilisent des commandes simulées dans un dossier temporaire. Sur un
 hôte non root, les branches d'application sont testées sur une copie temporaire
 qui contourne uniquement la garde root ; cette garde est testée séparément sur
 le script original. Ces tests ne remplacent pas une validation sous CachyOS.
+
+Le script prend un verrou après confirmation et avant application. Le retour
+arrière généré demande `RESTAURER` et refuse les états différents de ceux
+attendus après activation, afin de ne pas écraser une modification ultérieure.
+Après une activation partiellement échouée, examiner les états et le journal :
+une restauration manuelle peut être nécessaire.

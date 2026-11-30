@@ -6,7 +6,8 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-LIBRARY = ROOT / 'scripts/bilan.sh'
+from embedded_sources import bilan_source
+LIBRARY = bilan_source()
 HEADER = '── Bilan de l’opération'
 
 
@@ -18,9 +19,9 @@ class BilanTests(unittest.TestCase):
             env.pop('BASH_ENV', None)
             return subprocess.run(
                 ['/bin/bash', '-c',
-                 'set -euo pipefail; source "$1"; shift; '
+                 'set -euo pipefail; ' + LIBRARY + '\n'
                  'title=$1; shift; bilan_init "$title" "$@"; ' + body,
-                 'fixture', str(LIBRARY), title, *args],
+                 'fixture', title, *args],
                 env=env, text=True, capture_output=True)
 
     def test_success_lists_confirmed_and_unchanged_separately(self):
@@ -44,6 +45,12 @@ class BilanTests(unittest.TestCase):
                 result = self.run_bilan(body, args=args)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertIn(f'Résultat     : {expected}', result.stderr)
+
+    def test_unresolved_warning_is_kept_in_footer(self):
+        result = self.run_bilan('bilan_avertissement "KVM non confirmé"')
+        self.assertEqual(result.returncode, 0)
+        self.assertIn('Terminé avec avertissements', result.stderr)
+        self.assertIn('KVM non confirmé', result.stderr)
 
     def test_early_failure_keeps_code_and_does_not_claim_changes(self):
         result = self.run_bilan('bilan_erreur "prérequis absent"; exit 7')
@@ -148,7 +155,7 @@ class BilanTests(unittest.TestCase):
                 self.assertEqual(result.stdout, 'catalogue')
                 self.assertEqual(result.stderr, '')
 
-    def test_all_eleven_scripts_report_argument_errors_once(self):
+    def test_all_scripts_report_argument_errors_once(self):
         # Deux arguments invalides arrêtent chaque script avant les contrôles
         # machine, les commandes d'installation et toute écriture système.
         with tempfile.TemporaryDirectory(prefix='cachyos-bilan-') as temp:

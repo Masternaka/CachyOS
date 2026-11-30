@@ -1,0 +1,5 @@
+# Couleurs de secours avant la première génération du modèle Foot de Noctalia.
+# Noctalia remplacera ce contenu par sa palette terminal complète.
+[colors-dark]
+background=1e1e2e
+foreground=cdd6f4

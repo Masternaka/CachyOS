@@ -5,6 +5,9 @@
 Ce dépôt sert à préparer et à conserver les scripts, configurations et documents
 pour personnaliser mon ordinateur personnel à la maison, sous CachyOS.
 
+L'installation actuelle de CachyOS utilise MangoWM. Pour les changements concernant
+le gestionnaire de fenêtres, consulter notamment le wiki de MangoWM ci-dessous.
+
 Le dépôt peut être consulté depuis une autre machine. Ne jamais supposer que
 l'ordinateur utilisé par l'assistant est celui à configurer.
 
@@ -49,8 +52,8 @@ remplacent pas mon autorisation.
 
 - https://wiki.cachyos.org/
 - https://packages.cachyos.org/
+- https://github.com/mangowm/mango/wiki
 - https://docs.noctalia.dev/noctalia/
-- https://github.com/niri-wm/niri/wiki
 
 ## Façon de travailler
 

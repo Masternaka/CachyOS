@@ -3,6 +3,7 @@
 import argparse
 import ast
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -18,6 +19,16 @@ def main():
     for source in sorted([*ROOT.glob('*.sh'), *(ROOT / 'scripts').glob('*.sh')]):
         result = subprocess.run(['bash', '-n', str(source)])
         failures += result.returncode != 0
+        # bash -n ne vérifie pas la syntaxe du Python intégré aux scripts autonomes.
+        text = source.read_text()
+        for match in re.finditer(r"<<'(CACHYOS_[A-Z]+_PYTHON)'[^\n]*\n", text):
+            delimiter = match.group(1)
+            try:
+                code, end = text[match.end():].split('\n' + delimiter + '\n', 1)
+                ast.parse(code, filename=str(source) + ' (Python intégré)')
+            except (SyntaxError, ValueError) as exc:
+                print(exc, file=sys.stderr)
+                failures += 1
     for folder in ('scripts', 'tests'):
         for source in sorted((ROOT / folder).glob('*.py')):
             try:

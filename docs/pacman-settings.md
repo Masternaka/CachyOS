@@ -21,7 +21,10 @@ bash "03 - pacman_settings.sh" --dry-run --auto
 réseau ni des miroirs. Les modes `--auto`, `--value` et `--restore` sont exclusifs.
 Sans mode explicite, le script demande une valeur sur un terminal et refuse une
 entrée non interactive. Les étapes et le bilan s’affichent sur la sortie
-d’erreur, et l’aperçu du fichier sur la sortie standard.
+d’erreur, et les directives concernées sur la sortie standard. Les autres lignes
+ne sont pas affichées dans l’aperçu mais restent conservées. Une confirmation
+précède les écritures, même avec `--value`, `--auto` ou `--restore`. Un refus
+ne crée aucune sauvegarde ni configuration temporaire.
 
 Pour appliquer la valeur examinée, lancer `sudo bash "03 - pacman_settings.sh" --value 5`.
 Le mode explicite applique directement la valeur. Le script vérifie ses dépendances

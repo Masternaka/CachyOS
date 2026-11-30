@@ -9,6 +9,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from fixture_support import isolate_source, checked_original
 
 SCRIPT = Path(__file__).resolve().parents[1] / '01 - systemd_services.sh'
 UNITS = ['bluetooth.service', 'fstrim.timer', 'paccache.timer', 'sshd.service']
@@ -62,8 +63,6 @@ class ServicesTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
-        (self.root / "scripts").mkdir()
-        (self.root / "scripts/bilan.sh").write_text((SCRIPT.parent / "scripts/bilan.sh").read_text())
         self.bin = self.root / 'bin'
         self.bin.mkdir()
         self.fake = self.root / 'fake'
@@ -72,18 +71,18 @@ class ServicesTests(unittest.TestCase):
         # Absolutiser l'interpréteur pour ne dépendre d'aucune commande système simulée.
         import sys
         self.fake.write_text(FAKE.replace('/usr/bin/env python3', sys.executable, 1))
-        for name in ['systemctl', 'pacman', 'paccache', 'fstrim', 'mktemp']:
+        for name in ['systemctl', 'pacman', 'paccache', 'fstrim', 'mktemp', 'flock']:
             (self.bin / name).symlink_to(self.fake)
         self.env = dict(os.environ, FIXTURE=str(self.root), PATH=str(self.bin) + ':' + os.environ['PATH'])
         self.states = {unit: dict(LoadState='loaded', UnitFileState='disabled', ActiveState='inactive') for unit in UNITS}
         self.config = {}
         self.copy = self.root / 'script.sh'
-        self.copy.write_text(SCRIPT.read_text().replace('[[ $EUID -ne 0 ]]', '[[ 1 -eq 0 ]]', 1))
+        self.copy.write_text(isolate_source(SCRIPT.read_text().replace('[[ $EUID -ne 0 ]]', '[[ 1 -eq 0 ]]', 1), self.root))
 
     def run_script(self, *args, original=False, answers='o\no\n'):
         (self.root / 'config').write_text(json.dumps(self.config))
         (self.root / 'states').write_text(json.dumps(self.states))
-        return subprocess.run(['/bin/bash', str(SCRIPT if original else self.copy), *args], env=self.env, input=answers, text=True, capture_output=True)
+        return subprocess.run(['/bin/bash', str(checked_original(SCRIPT, self.root) if original else self.copy), *args], env=self.env, input=answers, text=True, capture_output=True)
 
     def calls(self):
         file = self.root / 'calls'
@@ -199,7 +198,7 @@ class ServicesTests(unittest.TestCase):
         self.assertEqual(journal.stat().st_mode & 0o777, 0o600)
         undo = self.root / 'undo-test.sh'
         undo.write_text(journal.read_text().replace('[[ $EUID -eq 0 ]]', '[[ 1 -eq 1 ]]', 1))
-        result = subprocess.run(['/bin/bash', str(undo)], env=self.env, text=True, capture_output=True)
+        result = subprocess.run(['/bin/bash', str(undo)], env=self.env, input='RESTAURER\n', text=True, capture_output=True)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads((self.root / 'states').read_text()), self.states)
 

@@ -3,8 +3,238 @@
 set -euo pipefail
 export LC_ALL=C PATH=/usr/bin:/bin
 
-# Bilan commun ; conserver le dossier scripts/ à côté de ce fichier.
-source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/scripts/bilan.sh"
+# --- Début du bilan intégré ---
+# Affichage commun, sans fichier créé ni commande système exécutée.
+# Les scripts appellent bilan_print APRES leur nettoyage/retour arrière existant.
+# Les tableaux conservent seulement les événements confirmés dans le processus
+# principal ; aucun bilan n'est imprimé depuis une substitution de commande.
+
+# Le flux ordinaire varie selon le script ; les erreurs vont toujours sur stderr.
+# Les libellés restent lisibles sans couleur (redirection, NO_COLOR, TERM=dumb).
+bilan_couleurs() {
+    GREEN='' YELLOW='' CYAN='' BLUE='' VIOLET='' BOLD='' RESET=''
+    STATE_RED='' RED='' ERROR_RESET=''
+    [[ -z "${NO_COLOR:-}" && "${TERM:-dumb}" != dumb ]] || return 0
+    if [[ -t ${1:-1} ]]; then
+        GREEN='\033[1;32m' YELLOW='\033[1;33m' CYAN='\033[1;36m'
+        BLUE='\033[1;94m' VIOLET='\033[1;95m' BOLD='\033[1m' RESET='\033[0m'
+        STATE_RED='\033[1;31m'
+    fi
+    if [[ -t 2 ]]; then RED='\033[1;31m' ERROR_RESET='\033[0m'; fi
+}
+
+bilan_init() {
+    BILAN_TITRE=$1
+    shift
+    BILAN_ACTIF=true
+    BILAN_IMPRIME=false
+    BILAN_COMMENCE=false
+    BILAN_CONFORME=false
+    BILAN_ANNULE=false
+    BILAN_SIMULATION=false
+    BILAN_RETOUR_ARRIERE=false
+    BILAN_ACTIONS=()
+    BILAN_IGNORES=()
+    BILAN_ERREURS=()
+    BILAN_AVERTISSEMENTS=()
+    BILAN_NOTES=()
+    BILAN_TOTAUX=''
+    local argument
+    for argument in "$@"; do
+        case "$argument" in
+            --help|-h|--list) BILAN_ACTIF=false ;;
+            --dry-run) BILAN_SIMULATION=true ;;
+        esac
+    done
+    trap 'bilan_print "$?"' EXIT
+    trap 'exit 129' HUP
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+}
+
+# Marquer avant une action pouvant modifier la cible, puis confirmer seulement
+# après les vérifications propres au script. Une sauvegarde seule n'est pas une
+# preuve que l'opération demandée a réussi.
+bilan_debut() { BILAN_COMMENCE=true; }
+# Les appelants signalent la conformité après avoir vérifié l'état demandé.
+bilan_conforme() { BILAN_CONFORME=true; }
+bilan_action() { BILAN_ACTIONS+=("$*"); }
+bilan_ignore() { BILAN_IGNORES+=("$*"); }
+bilan_erreur() { BILAN_ERREURS+=("$*"); }
+bilan_avertissement() { BILAN_AVERTISSEMENTS+=("$*"); }
+bilan_note() { BILAN_NOTES+=("$*"); }
+bilan_annule() { BILAN_ANNULE=true; bilan_ignore "$*"; }
+
+bilan_liste() {
+    local titre=$1 element affiche=0 limite=8
+    shift
+    (( $# > 0 )) || return 0
+    printf '  %s : %s\n' "$titre" "$#" >&2
+    # Les erreurs restent toutes visibles ; les longues listes d'actions ont
+    # déjà leurs détails dans les étapes précédentes du terminal.
+    if [[ "$titre" == 'Erreurs / avertissements' ]]; then limite=$#; fi
+    for element in "$@"; do
+        if (( affiche >= limite )); then
+            printf '    … %s autres éléments ; voir les détails ci-dessus.\n' "$(( $# - affiche ))" >&2
+            break
+        fi
+        printf '    - %s\n' "$element" >&2
+        affiche=$((affiche + 1))
+    done
+}
+
+bilan_chemins() {
+    # Les variables sont celles des scripts appelants. Ne pas confondre un
+    # instantané de travail temporaire avec une sauvegarde conservée.
+    case "$BILAN_TITRE" in
+        03*)
+            if [[ -n ${BACKUP_FILE:-} && -f "$BACKUP_FILE" ]]; then
+                printf '  Sauvegarde   : %s\n' "$BACKUP_FILE" >&2
+                printf '  Retour arrière : sudo bash "%s" --restore "%s"\n' "$0" "$BACKUP_FILE" >&2
+            fi
+            ;;
+        08*)
+            if [[ -n ${backup:-} ]]; then printf '  Sauvegarde   : %s\n' "$backup" >&2; fi
+            ;;
+        *)
+            local dossier=''
+            case "$BILAN_TITRE" in
+                02*|04*) dossier=${SESSION:-} ;;
+                05*|06*|07*|09*|10*) dossier=${SNAPSHOT:-} ;;
+                11*) dossier=${RUN_DIR:-} ;;
+            esac
+            if [[ -n "$dossier" ]]; then printf '  Suivi / sauvegardes : %s\n' "$dossier" >&2; fi
+            ;;
+    esac
+    if [[ -n ${UNDO_FILE:-} ]]; then
+        printf '  Retour arrière : examiner puis lancer sudo bash "%s"\n' "$UNDO_FILE" >&2
+    fi
+    if [[ -n ${UNDO:-} ]]; then
+        printf '  Retour arrière : examiner puis lancer sudo bash "%s"\n' "$UNDO" >&2
+    elif [[ "$BILAN_TITRE" == 02* && -n ${SESSION:-} && -f "$SESSION/restaurer.sh" ]]; then
+        printf '  Retour arrière : examiner puis lancer sudo bash "%s/restaurer.sh"\n' "$SESSION" >&2
+    elif [[ "$BILAN_TITRE" == 04* && -n ${SESSION:-} ]]; then
+        printf '  Retour arrière : examiner puis lancer bash "%s/restaurer.sh"\n' "$SESSION" >&2
+    fi
+}
+
+bilan_print() {
+    local code=$1 resultat
+    (( BASH_SUBSHELL == 0 )) || return 0
+    $BILAN_IMPRIME && return 0
+    BILAN_IMPRIME=true
+    # Une erreur d'arguments reste visible, même si --list avait été demandé.
+    if ! $BILAN_ACTIF && (( code == 0 )); then return 0; fi
+
+    # Les scripts 09 et 11 simulent par défaut ; le 10 peut devenir un aperçu
+    # lorsqu'il est lancé sans terminal. Lire le mode réellement retenu.
+    case "$BILAN_TITRE" in
+        09*) [[ ${APPLY:-false} == true ]] || BILAN_SIMULATION=true ;;
+        10*) [[ ${MODE:-} != preview ]] || BILAN_SIMULATION=true ;;
+        11*) [[ ${MODE:---dry-run} != --dry-run ]] || BILAN_SIMULATION=true ;;
+    esac
+    if $BILAN_ANNULE && [[ "$code" != 129 && "$code" != 130 && "$code" != 143 ]]; then
+        resultat='Annulé'
+        if $BILAN_COMMENCE; then resultat='Annulé après le début des opérations'; fi
+    elif (( code != 0 )); then
+        if (( ${#BILAN_ACTIONS[@]} > 0 )) && ! $BILAN_SIMULATION && ! $BILAN_RETOUR_ARRIERE; then
+            resultat='Partiellement réussi'
+        else
+            resultat='Échoué'
+        fi
+        case "$code" in 129|130|143) resultat='Interrompu' ;; esac
+    elif $BILAN_SIMULATION; then
+        resultat='Simulation terminée'
+    elif (( ${#BILAN_ERREURS[@]} + ${#BILAN_AVERTISSEMENTS[@]} > 0 )); then
+        resultat='Terminé avec avertissements'
+    elif $BILAN_CONFORME && ! $BILAN_COMMENCE && (( ${#BILAN_ACTIONS[@]} == 0 )); then
+        resultat='Déjà conforme'
+    else
+        resultat='Réussi'
+    fi
+
+    printf '\n── Bilan de l’opération ──────────────────────────────\n' >&2
+    printf '  Script       : %s\n  Résultat     : %s\n  Code de sortie : %s\n' "$BILAN_TITRE" "$resultat" "$code" >&2
+    if [[ -n "$BILAN_TOTAUX" ]]; then printf '  Totaux       : %s\n' "$BILAN_TOTAUX" >&2; fi
+    if (( code != 0 )) && [[ -n ${BILAN_ETAPE:-} ]]; then
+        printf '  Dernière étape : %s\n' "$BILAN_ETAPE" >&2
+    fi
+    if $BILAN_SIMULATION; then
+        printf '  Mode         : simulation ; aucune application effectuée.\n' >&2
+    fi
+    if $BILAN_RETOUR_ARRIERE; then
+        bilan_liste 'Actions terminées avant le retour arrière' ${BILAN_ACTIONS[@]+"${BILAN_ACTIONS[@]}"}
+    else
+        bilan_liste 'Actions confirmées' ${BILAN_ACTIONS[@]+"${BILAN_ACTIONS[@]}"}
+    fi
+    if (( ${#BILAN_ACTIONS[@]} == 0 )); then
+        printf '  Actions confirmées : aucune modification confirmée.\n' >&2
+    fi
+    bilan_liste 'Inchangés / ignorés' ${BILAN_IGNORES[@]+"${BILAN_IGNORES[@]}"}
+    bilan_liste 'Avertissements à vérifier' ${BILAN_AVERTISSEMENTS[@]+"${BILAN_AVERTISSEMENTS[@]}"}
+    bilan_liste 'Erreurs / avertissements' ${BILAN_ERREURS[@]+"${BILAN_ERREURS[@]}"}
+    if (( code != 0 )); then
+        if $BILAN_COMMENCE; then
+            printf '  À vérifier   : des changements peuvent subsister ; examiner les détails ci-dessus avant de relancer.\n' >&2
+        else
+            printf '  À vérifier   : lire le premier diagnostic ci-dessus avant de relancer.\n' >&2
+        fi
+    fi
+    bilan_liste 'Détails de la session' ${REPORT[@]+"${REPORT[@]}"}
+    bilan_liste 'Vérifications restantes / remarques' ${BILAN_NOTES[@]+"${BILAN_NOTES[@]}"}
+    bilan_chemins
+    return 0
+}
+
+# Contrôles communs intégrés : aucune écriture avant une confirmation.
+cachyos_require() {
+    local line id=''
+    [[ -r /etc/os-release ]] || { bilan_erreur '/etc/os-release illisible.'; return 1; }
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        case "$line" in ID=*) id="${line#ID=}" ;; esac
+    done < /etc/os-release
+    case "$id" in cachyos|\"cachyos\"|\'cachyos\') return 0 ;;
+        *) bilan_erreur 'Application réservée à la machine CachyOS cible.'; return 1 ;;
+    esac
+}
+
+depot_stable() {
+    case "$1" in
+        core|extra|multilib|cachyos|cachyos-v3|cachyos-v4|cachyos-znver4|\
+        cachyos-core-v3|cachyos-extra-v3|cachyos-core-v4|cachyos-extra-v4|\
+        cachyos-core-znver4|cachyos-extra-znver4) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+verifier_depots_stables() {
+    local repo has_cachyos=false
+    CACHYOS_REPOS=$(pacman-conf --repo-list) || return 1
+    [[ -n "$CACHYOS_REPOS" ]] || { bilan_erreur 'Aucun dépôt configuré.'; return 1; }
+    while IFS= read -r repo; do
+        depot_stable "$repo" || { bilan_erreur "Dépôt tiers ou de test refusé : $repo"; return 1; }
+        case "$repo" in cachyos|cachyos-*) has_cachyos=true ;; esac
+    done <<< "$CACHYOS_REPOS"
+    $has_cachyos || { bilan_erreur 'Aucun dépôt CachyOS stable configuré.'; return 1; }
+    CACHYOS_PACMAN_CONFIG=$(pacman-conf) || return 1
+}
+
+bilan_verrou() {
+    [[ ${BILAN_VERROUILLE:-false} != true ]] || return 0
+    local path="/var/tmp/cachyos-operation-${EUID}-${BILAN_TITRE%% *}.lock" previous
+    command -v flock >/dev/null || { bilan_erreur 'flock est requis avant application.'; return 1; }
+    [[ ! -L "$path" && ( ! -e "$path" || ( -f "$path" && -O "$path" ) ) ]] || {
+        bilan_erreur "Verrou non sûr : $path"; return 1;
+    }
+    previous=$(umask)
+    umask 077
+    exec 8>>"$path" || { umask "$previous"; return 1; }
+    umask "$previous"
+    [[ ! -L "$path" && -f "$path" && -O "$path" ]] || { bilan_erreur "Verrou remplacé : $path"; return 1; }
+    flock -n 8 || { bilan_erreur 'Une autre exécution de ce script est en cours.'; return 1; }
+    BILAN_VERROUILLE=true
+}
+# --- Fin du bilan intégré ---
 bilan_init "10 · Disques secondaires" "$@"
 
 OWNER=gabriel
@@ -53,6 +283,7 @@ else
 fi
 
 [[ "$(uname -s)" == Linux ]] || fatal 'Ce script nécessite Linux.'
+cachyos_require || exit 1
 OWNER_UID=$(id -u "$OWNER") || fatal "Compte introuvable : $OWNER."
 (( OWNER_UID != 0 )) || fatal 'Le compte cible doit avoir un UID différent de 0.'
 for tool in lsblk findmnt; do
@@ -124,6 +355,28 @@ if (( EUID != 0 )); then
     command -v sudo >/dev/null || fatal 'Outil manquant : sudo.'
     script_path=$(realpath -e -- "${BASH_SOURCE[0]}") || fatal 'Chemin du script introuvable.'
     exec sudo -- /usr/bin/bash -- "$script_path"
+fi
+
+# Accords distincts : aucun changement de propriétaire implicite.
+DO_LABELS=false DO_MOUNTS=false DO_OWNER=false
+for choice in labels montages proprietaires; do
+    case "$choice" in
+        labels) question='Préparer le changement des labels ?' ;;
+        montages) question='Préparer les montages automatiques dans fstab ?' ;;
+        proprietaires) question="Préparer le changement récursif de propriétaire vers $OWNER (tous les fichiers concernés) ?" ;;
+    esac
+    printf '%s [o/N] ' "$question"
+    IFS= read -r answer || answer=''
+    case "$answer" in
+        o|O|oui|OUI)
+            case "$choice" in labels) DO_LABELS=true ;; montages) DO_MOUNTS=true ;; proprietaires) DO_OWNER=true ;; esac ;;
+    esac
+done
+if ! $DO_LABELS && ! $DO_MOUNTS && ! $DO_OWNER; then bilan_annule 'Aucune opération sélectionnée.'; exit 0; fi
+if $DO_OWNER; then
+    for tool in getfacl getfattr xargs; do
+        command -v "$tool" >/dev/null || fatal "Outil requis pour sauvegarder les permissions : $tool. Aucun outil installé automatiquement."
+    done
 fi
 
 for tool in blkid blockdev chown cmp cp e2label find findfs flock mkdir mktemp mount mountpoint mv realpath rm rmdir sha256sum umount; do
@@ -221,10 +474,13 @@ plan_boot_mounts() {
 
 step '2 · Confirmer les changements'
 verify_targets
-plan_boot_mounts
+FSTAB_LINES=()
+if $DO_MOUNTS; then plan_boot_mounts; fi
 status "$GREEN" 'Prêt' 'Les quatre partitions ext4 sont identifiées par UUID, démontées et accessibles en écriture.'
 printf '  Entrées de montage à ajouter dans %s : %s. Un disque absent ne bloque pas le démarrage.\n' "$FSTAB" "${#FSTAB_LINES[@]}"
-status "$YELLOW" 'Attention' 'Le changement de propriétaire touche tous les fichiers, y compris les fichiers cachés. Il peut modifier les droits d’accès et effacer certains bits spéciaux ou capacités.'
+if $DO_OWNER; then
+    status "$YELLOW" 'Attention' 'Le changement de propriétaire touche tous les fichiers concernés. Les ACL et attributs étendus seront relevés, mais leur restauration restera une action distincte à examiner.'
+fi
 printf '  Les groupes sont conservés. Un relevé des propriétaires d’origine précède chaque changement.\n'
 printf '  Taper APPLIQUER pour continuer : '
 IFS= read -r answer || fatal 'Confirmation interrompue.'
@@ -235,7 +491,7 @@ exec 9>/run/cachyos-disk-setup.lock || fatal 'Impossible d’ouvrir le verrou.'
 flock -n 9 || fatal 'Une autre exécution est déjà en cours.'
 # Revalider toutes les cibles avant d’ouvrir la première en écriture.
 verify_targets
-[[ "$(sha256sum -- "$FSTAB")" == "$FSTAB_BEFORE" ]] || fatal "$FSTAB a changé depuis le plan."
+if $DO_MOUNTS; then [[ "$(sha256sum -- "$FSTAB")" == "$FSTAB_BEFORE" ]] || fatal "$FSTAB a changé depuis le plan."; fi
 
 SNAPSHOT=$(mktemp -d /var/tmp/cachyos-disques.XXXXXXXX) || fatal 'Création du relevé impossible.'
 MOUNT_DIR="$SNAPSHOT/volume"
@@ -262,8 +518,22 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 mkdir -- "$MOUNT_DIR"
+cat > "$SNAPSHOT/RETOUR-ARRIERE.txt" <<'UNDO'
+Examiner journal.tsv avant toute restauration : les volumes peuvent être partiellement traités.
+Les fichiers .label gardent les labels initiaux. fstab.avant, s’il existe, garde
+le fichier avant modification ; comparer avec le fichier actuel avant restauration.
+Les relevés .proprietaires contiennent UID, GID, mode, inode et chemin séparés par NUL.
+Les .acl et .xattrs gardent les métadonnées avant chown. Ils ne sauvegardent pas les données.
+Pour restaurer les métadonnées, il faut d’abord démonter puis identifier le même
+volume par UUID et le remonter au même point temporaire. Vérifier que les inodes
+et fichiers n’ont pas changé avant de préparer setfacl --restore et setfattr --restore.
+Ne pas exécuter ces commandes aveuglément : les modifications ultérieures seraient écrasées.
+Une sauvegarde du contenu des disques reste nécessaire pour une récupération complète.
+UNDO
+printf 'Point temporaire utilisé : %s\n' "$MOUNT_DIR" >> "$SNAPSHOT/RETOUR-ARRIERE.txt"
 printf 'État\tUUID\tPériphérique\tLabel prévu\n' > "$SNAPSHOT/journal.tsv"
 
+if $DO_MOUNTS; then
 for label in "${LABELS[@]}"; do
     path="/mnt/$label"
     check_mount_directory "$path"
@@ -272,6 +542,7 @@ for label in "${LABELS[@]}"; do
         CREATED_MOUNT_PATHS+=("$path")
     fi
 done
+fi
 if (( ${#FSTAB_LINES[@]} > 0 )); then
     cp --preserve=all -- "$FSTAB" "$SNAPSHOT/fstab.avant" || fatal "Sauvegarde de $FSTAB impossible."
     [[ "$(sha256sum -- "$FSTAB")" == "$FSTAB_BEFORE" ]] &&
@@ -291,6 +562,7 @@ for i in "${!UUIDS[@]}"; do
     BILAN_VOLUME_MODIFIE=false
     old_label=$(e2label "$device") || fatal "Lecture du label de $device impossible."
     printf '%s\n' "$old_label" > "$SNAPSHOT/$uuid.label"
+    if $DO_OWNER; then
     bilan_debut
     mount -t ext4 -o nosuid,nodev,noexec -- "$device" "$MOUNT_DIR" ||
         fatal "Montage temporaire impossible : $device."
@@ -298,6 +570,12 @@ for i in "${!UUIDS[@]}"; do
         fatal 'Identité du montage temporaire indisponible.'
     [[ "$mount_identity" == "$node ext4 /" ]] || fatal 'Le montage temporaire ne correspond pas au volume attendu.'
 
+    # Conserver ACL, modes et attributs étendus (dont capacités) avant chown.
+    # Les chemins absolus correspondent au point de montage temporaire enregistré.
+    find -P "$MOUNT_DIR" -xdev ! -uid "$OWNER_UID" -print0 |
+        xargs -0 -r getfacl --absolute-names --numeric --physical -- > "$SNAPSHOT/$uuid.acl" || fatal 'Relevé ACL incomplet ; aucun chown lancé.'
+    find -P "$MOUNT_DIR" -xdev ! -uid "$OWNER_UID" -print0 |
+        xargs -0 -r getfattr --no-dereference --absolute-names --dump --match='.*' --encoding=hex -- > "$SNAPSHOT/$uuid.xattrs" || fatal 'Relevé des attributs incomplet ; aucun chown lancé.'
     # Relevé des entrées qui changent : UID, GID, mode, inode et chemin relatif,
     # avec séparateurs NUL pour conserver aussi les caractères spéciaux.
     status "$CYAN" 'Relevé' 'Lecture des propriétaires sur ce volume.'
@@ -320,20 +598,22 @@ for i in "${!UUIDS[@]}"; do
     fi
     umount -- "$MOUNT_DIR" || fatal "Démontage temporaire impossible : $device."
 
+    fi
+
     require_offline_device "$device" "$uuid" "$node"
-    if [[ "$old_label" != "$label" ]]; then
+    if $DO_LABELS && [[ "$old_label" != "$label" ]]; then
         BILAN_VOLUME_MODIFIE=true
         e2label "$device" "$label" || fatal "Impossible d’appliquer le label « $label »."
     fi
-    [[ "$(e2label "$device")" == "$label" ]] || fatal "Le label final de $device est inattendu."
-    if [[ "$old_label" != "$label" ]]; then
+    if $DO_LABELS; then [[ "$(e2label "$device")" == "$label" ]] || fatal "Le label final de $device est inattendu."; fi
+    if $DO_LABELS && [[ "$old_label" != "$label" ]]; then
         bilan_action "$label : label remplacé et vérifié (ancien : ${old_label:-sans label})."
     fi
     printf 'Vérifié\t%s\t%s\t%s\n' "$uuid" "$device" "$label" >> "$SNAPSHOT/journal.tsv"
     if ! $BILAN_VOLUME_MODIFIE; then
-        bilan_ignore "$label : label et propriétaires déjà conformes."
+        bilan_ignore "$label : aucune modification nécessaire pour les opérations sélectionnées."
     fi
-    status "$GREEN" 'Vérifié' "Label « $label » et propriétaire $OWNER."
+    status "$GREEN" 'Vérifié' "Opérations sélectionnées vérifiées pour $label."
 done
 
 step '4 · Activer le montage au démarrage'
@@ -349,5 +629,6 @@ if [[ -n "$FSTAB_STAGE" ]]; then
     FSTAB_STAGE=''
     bilan_action 'Montage automatique enregistré dans /etc/fstab.'
 fi
+if (( ${#BILAN_ACTIONS[@]} == 0 )); then bilan_conforme; fi
 BILAN_TOTAUX="${#UUIDS[@]} volumes vérifiés."
 bilan_note 'Vérifier le montage des volumes au prochain démarrage.'

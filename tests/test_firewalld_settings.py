@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from fixture_support import isolate_source, checked_original
 
 SCRIPT = Path(__file__).resolve().parents[1] / '02 - firewalld_settings.sh'
 FAKE = r'''
@@ -18,6 +19,7 @@ config = json.loads((root / 'config').read_text())
 with (root / 'calls').open('a') as log: log.write(json.dumps([name] + args) + '\n')
 state_path = root / 'state'
 state = json.loads(state_path.read_text())
+if name == 'flock': sys.exit(0)
 if name == 'mktemp':
     if config.get('backup_failure'): sys.exit(1)
     print(tempfile.mkdtemp(prefix='snapshot-', dir=root)); sys.exit(0)
@@ -63,18 +65,16 @@ class FirewallTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
-        (self.root / "scripts").mkdir()
-        (self.root / "scripts/bilan.sh").write_text((SCRIPT.parent / "scripts/bilan.sh").read_text())
         self.bin = self.root / 'bin'; self.bin.mkdir()
         fake = self.root / 'fake'; fake.write_text('#!' + sys.executable + '\n' + FAKE); fake.chmod(0o755)
-        for name in ['firewall-cmd', 'systemctl', 'mktemp']:
+        for name in ['firewall-cmd', 'systemctl', 'mktemp', 'flock']:
             (self.bin / name).symlink_to(fake)
         self.config_dir = self.root / 'firewalld'; self.config_dir.mkdir()
         (self.config_dir / 'custom.xml').write_text('configuration personnelle')
         self.script = self.root / 'script.sh'
         source = SCRIPT.read_text().replace('CONFIG_DIR=/etc/firewalld', 'CONFIG_DIR=' + shlex.quote(str(self.config_dir)))
         source = source.replace('[[ $EUID -eq 0 ]]', '[[ 1 -eq 1 ]]')
-        self.script.write_text(source)
+        self.script.write_text(isolate_source(source, self.root))
         self.env = dict(os.environ, FIXTURE=str(self.root), PATH=str(self.bin) + ':' + os.environ['PATH'])
         self.initial = {'zone': 'public', 'runtime': [], 'permanent': []}
         self.reset()
@@ -85,7 +85,7 @@ class FirewallTests(unittest.TestCase):
 
     def run_script(self, *args, config=None, answer='o\n', original=False):
         (self.root / 'config').write_text(json.dumps(config or {}))
-        return subprocess.run(['/bin/bash', str(SCRIPT if original else self.script), *args], env=self.env,
+        return subprocess.run(['/bin/bash', str(checked_original(SCRIPT, self.root) if original else self.script), *args], env=self.env,
                               input=answer, text=True, capture_output=True)
 
     def calls(self):

@@ -43,8 +43,8 @@ vérification dans les dépôts configurés. La commande `duf` affiche l'espace 
 utilisé et disponible des systèmes de fichiers. Elle ne demande aucun fichier de
 configuration ni paquet Stow ; `df` et ses alias existants sont conservés.
 
-Le dossier Dotfiles contient 17 paquets Stow au total. Les configurations
-supplémentaires `ghostty` et `fastfetch` ne sont pas des modules de cet
+Le dossier Dotfiles contient 18 paquets Stow au total. Les configurations
+supplémentaires `ghostty`, `fastfetch` et `alacritty` ne sont pas des modules de cet
 installateur et ne peuvent pas être passées à `--only`. Leur déploiement séparé
 est décrit dans le [catalogue Dotfiles](dotfiles.md#ghostty-et-fastfetch).
 
@@ -211,7 +211,7 @@ transformée en session Zsh. Si le shell a été changé, se reconnecter au beso
 
 ## Sauvegardes, liens et restauration
 
-Le moteur [scripts/zsh_deploy.py](../scripts/zsh_deploy.py) crée une session privée
+Le moteur Python intégré dans [04 - install_zsh.sh](../04%20-%20install_zsh.sh) crée une session privée
 unique sous `${XDG_STATE_HOME:-$HOME/.local/state}/cachyos-zsh/backups/`.
 Elle contient les originaux, le journal, une copie du moteur de restauration et
 `restaurer.sh`. Son chemin est affiché avant les remplacements. Le dossier du dépôt
@@ -280,10 +280,20 @@ de shell réel ou déploiement dans le dossier personnel n'est effectué pendant
 tests. Le rendu Kitty/Foot, les vrais paquets et les accès réseau sous CachyOS
 restent à valider sur la machine cible avec autorisation.
 
-Le test de structure vérifie les noms explicites des 17 paquets Stow, y compris
-Ghostty et Fastfetch. Le module `duf` n'est pas un paquet Stow ; il est testé
+Le test de structure vérifie les noms explicites des 18 paquets Stow, y compris
+Ghostty, Fastfetch et Alacritty. Le module `duf` n'est pas un paquet Stow ; il est testé
 séparément en sélection seule ou mixte. Voir le [guide de validation](validation.md).
 
 Références : [Kitty](https://sw.kovidgoyal.net/kitty/conf/#fonts),
 [Foot](https://man.archlinux.org/man/foot.ini.5.en),
 [police dans les dépôts CachyOS](https://packages.cachyos.org/package/extra/any/ttf-jetbrains-mono-nerd).
+
+## Lecture du plan
+
+Les réglages et les modules modifiables sont placés au début du script autonome.
+Le moteur intégré est conservé plus bas. L’aperçu distingue le nombre de fichiers
+à adapter et ceux déjà conformes, puis détaille les changements nécessaires.
+Si la configuration demandée est déjà conforme, le script évite un nouveau
+déploiement et une sauvegarde vide ; les vérifications et choix facultatifs
+restent disponibles. Toute installation native revalide les dépôts stables et
+la configuration effective avant la transaction.

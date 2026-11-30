@@ -24,13 +24,31 @@ natifs sont contrôlés avec Pacman et seuls les paquets manquants nécessaires
 | BoxBuddy | `distrobox` et `podman` |
 | Easy Effects | `pipewire-audio` et un gestionnaire de session PipeWire. WirePlumber est proposé si nécessaire, en conservant l’ancien PipeWire Media Session s’il est installé. |
 | Session Niri détectée | Portails GTK et GNOME, plus GNOME Keyring si le portail Secret d’oo7 est absent. |
+| Session MangoWM détectée | `xdg-desktop-portal-gtk`, `xdg-desktop-portal-wlr` et `gnome-keyring`, conformément au routage du dépôt. |
 
-Lancer le script depuis Niri pour inclure ses portails. Pour un autre bureau,
+Lancer le script depuis MangoWM ou Niri pour inclure ses portails. La détection
+lit `XDG_CURRENT_DESKTOP` (noms séparés par `:`), ou `XDG_SESSION_DESKTOP` si la
+première variable est vide. Les noms `mango`, `MangoWC` et `MangoWM` sont reconnus
+sans distinction de casse. Aucune détection par la seule présence du paquet Mango.
+Pour un autre bureau,
 le portail générique est vérifié et les portails spécifiques restent ceux
 du bureau. Le script prépare les paquets. L’audio de la session, les identifiants
 subordonnés de Podman et les services D-Bus effectifs peuvent demander une
 vérification dans le compte utilisateur. [Portails de Niri](https://github.com/niri-wm/niri/wiki/Important-Software#portals) ·
 [Easy Effects](https://github.com/wwmm/easyeffects) · [Distrobox](https://distrobox.it/)
+
+Sous MangoWM, le portail WLR fournit le partage d’écran et GTK notamment le
+sélecteur de fichiers. Le paquet WLR entraîne aussi ses dépendances PipeWire,
+un gestionnaire de session et le sélecteur `slurp`. Le script ne déploie pas
+[`mango-portals.conf`](../Dotfiles/xdg-desktop-portal/mango-portals.conf), qui
+prévoit GTK par défaut, WLR pour ScreenCast/Screenshot et GNOME Keyring pour
+Secret. Vérifier séparément sa présence dans la configuration active et le
+déverrouillage du trousseau. Aucun service, réglage PAM ou fichier personnel
+n’est modifié directement par le script ; les paquets peuvent avoir leurs
+propres hooks d’installation. Après installation, rouvrir la session puis
+vérifier le sélecteur de fichiers et le partage d’écran dans une application.
+[Portails MangoWM](https://github.com/mangowm/mango/wiki/xdg-portals) ·
+[Paquet WLR et dépendances](https://packages.cachyos.org/package/extra/x86_64/xdg-desktop-portal-wlr)
 
 Distrobox et Podman figurent aussi dans le groupe `virtualisation` du
 [script 05](package-install.md#choisir-les-groupes). Les applications de ce guide proviennent du
@@ -73,9 +91,10 @@ runtimes et extensions. Les installations et mises à jour utilisent
 `flatpak --assumeyes` pour répondre aux questions d’installation.
 
 Si des prérequis natifs manquent, l’accord couvre aussi
-`sudo pacman -Syu --needed --noconfirm`. La mise à jour concerne tout le
-système et utilise les dépôts actifs affichés. Pacman applique ses réponses
-par défaut. `sudo` peut demander le mot de passe.
+`sudo pacman -Syu --needed`. La mise à jour concerne tout le système.
+Les dépôts tiers et de test sont refusés, dépendances comprises. Pacman conserve
+ses confirmations de transaction ; seul Flatpak utilise les réponses automatiques
+annoncées ci-dessus. `sudo` peut demander le mot de passe.
 
 L’état local disponible est relu après la confirmation. Un changement détecté
 invalide l’aperçu. Si Flatpak vient d’être installé, le script vérifie le dépôt

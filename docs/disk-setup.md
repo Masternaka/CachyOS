@@ -32,20 +32,26 @@ Quand les quatre volumes sont démontés et tes données importantes
 sauvegardées, réponds `o` à la proposition de poursuivre avec `sudo`. Le script
 relit les identifiants sur les partitions et vérifie le format ext4, l’absence
 de montage et l’accès en écriture. Il s’arrête si un UUID manque ou si
-plusieurs partitions correspondent. Une fois les contrôles passés, tape
+plusieurs partitions correspondent. Trois choix distincts, refusés par défaut,
+sélectionnent les labels, les montages automatiques et les propriétaires.
+Le changement récursif de propriétaire n’est jamais implicite.
+Une fois les opérations choisies et les contrôles passés, tape
 `APPLIQUER` pour effectuer les changements. Toute autre réponse annule.
 Le script vérifie de nouveau les cibles avant le premier montage et refuse
 qu’une seconde exécution modifie les volumes en même temps.
 
-Pour chaque partition, le script monte brièvement le volume dans un dossier
-privé. Il consigne les propriétaires d’origine, attribue à `gabriel` la racine
+Si le changement de propriétaire est sélectionné, le script monte brièvement
+chaque volume dans un dossier privé. Les opérations de labels seuls ne montent
+pas les volumes. Il consigne les propriétaires d’origine, attribue à `gabriel` la racine
 du volume et tout son contenu, puis vérifie le propriétaire. Il change aussi
 le propriétaire des liens symboliques eux-mêmes sans suivre leurs cibles.
 Les groupes sont conservés. Le changement de propriétaire peut retirer
 certains bits spéciaux ou certaines capacités de fichiers. Une fois le volume
-démonté, le script corrige le label s’il diffère, puis le relit.
+démonté, le script corrige le label s’il diffère et si cette opération est
+sélectionnée, puis le relit.
 
-Le script vérifie le fichier `/etc/fstab` préparé et l’installe après avoir
+Si les montages automatiques sont sélectionnés, le script vérifie le fichier
+`/etc/fstab` préparé et l’installe après avoir
 traité les quatre volumes. Il refuse de remplacer une entrée en conflit ou
 d’utiliser un dossier de montage non vide. Une entrée identique est réutilisée.
 Au prochain démarrage, le système monte les volumes dans les dossiers ci-dessus.
@@ -69,5 +75,15 @@ Le script affiche un dossier privé `/var/tmp/cachyos-disques.*`. Le fichier
   volume, vérifie le chemin et l’inode, puis utilise
   `sudo chown -h -- +UID CHEMIN` sur l’entrée concernée.
 
-Le relevé documente les métadonnées visées. La restauration des données et
-des capacités de fichiers dépend de la sauvegarde du volume.
+Avant tout `chown`, les outils existants `getfacl`, `getfattr` et `xargs` doivent
+être présents. Les relevés `<uuid>.acl` et `<uuid>.xattrs` conservent les ACL,
+modes et attributs étendus des entrées visées, dont les capacités lorsqu’elles
+existent. Les liens symboliques ne sont pas suivis. Un relevé incomplet bloque
+le changement de propriétaire.
+
+`RETOUR-ARRIERE.txt` rappelle les conditions d’une restauration : même volume
+identifié par UUID, même point de montage temporaire, vérification des inodes et
+absence de modifications ultérieures à écraser. `setfacl --restore` et
+`setfattr --restore` demandent une préparation distincte ; ils ne sont pas lancés
+automatiquement. Ces métadonnées ne remplacent jamais une sauvegarde du contenu
+des disques ni une validation réelle sur ext4.

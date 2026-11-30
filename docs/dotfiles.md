@@ -4,10 +4,10 @@
 
 Le dossier `Dotfiles/` prépare une installation future par liens symboliques. Aucun paquet
 n'est installé et aucun lien n'est créé dans le dossier personnel par sa simple
-présence dans le dépôt. Les 17 sous-dossiers ci-dessous sont des paquets Stow
+présence dans le dépôt. Les 18 sous-dossiers structurés pour Stow sont des paquets Stow
 autonomes. Le script `04 - install_zsh.sh` sait déployer les 15 modules de Zsh à
 Foot par copies ou avec Stow, après un plan et des confirmations : voir le
-[guide](zsh.md). Ghostty et Fastfetch se déploient séparément.
+[guide](zsh.md). Ghostty, Fastfetch et Alacritty se déploient séparément.
 Le seizième module de l'installateur, `duf`, installe seulement l'outil : aucun
 fichier de configuration ni paquet Stow n'est nécessaire.
 Son contenu reproduit les chemins relatifs au dossier personnel cible.
@@ -30,7 +30,8 @@ Dotfiles/
 ├── kitty/     .config/kitty/kitty.conf, thèmes et accès rapide
 ├── foot/      .config/foot/foot.ini
 ├── ghostty/   .config/ghostty/config
-└── fastfetch/ .config/fastfetch/config.jsonc
+├── fastfetch/ .config/fastfetch/config.jsonc
+└── alacritty/ .config/alacritty/alacritty.toml
 ```
 
 ## Ce qui est préparé
@@ -51,8 +52,9 @@ Dotfiles/
 | `delta` | Pager Git avec numéros et navigation. Nécessite `git-delta` installé. Aucune identité, URL distante ou authentification n'est fournie. |
 | `lazygit` | Couleurs Mocha et icônes Nerd Font 3 ; fetch et contrôles de mise à jour automatiques désactivés. |
 | `kitty` | JetBrainsMono Nerd Font avec variantes automatiques ; source à 12 points et thème Catppuccin Macchiato, taille existante préservée par le mode copie. [Guide Kitty](kitty.md). |
-| `foot` | JetBrainsMono Nerd Font, 11 points pour une configuration neuve ; taille existante préservée par le mode copie. |
+| `foot` | JetBrainsMono Nerd Font 11 points, couleurs Noctalia, marges de 10 px, historique de 10 000 lignes et curseur fin clignotant ; taille existante préservée par le mode copie. [Guide Foot](foot.md). |
 | `ghostty` | Configuration Linux/Niri : thèmes Catppuccin, JetBrainsMono Nerd Font 14 points, transparence et raccourcis Ctrl+Maj. Déploiement Stow séparé. |
+| `alacritty` | Configuration personnelle préparée séparément, hors modules du script 04. |
 | `fastfetch` | Informations système, environnement, matériel et audio, sections colorées et icônes Nerd Font. Déploiement Stow séparé ; [guide du paquet](fastfetch.md). |
 
 Les fichiers `fzf/config.zsh`, `zoxide/config.zsh` et `eza/config.zsh` sont des
@@ -216,7 +218,8 @@ installé pour les vérifications. Un parseur manquant produit aussi un test ign
 
 Sur l'hôte de préparation, Stow et les applications de personnalisation concernées
 ne sont pas disponibles ; Zsh et Git sont utilisés pour les contrôles décrits.
-Le catalogue attendu est maintenant vérifié par les noms explicites des 17 paquets.
+Le catalogue attendu est maintenant vérifié par les noms explicites des 18 paquets Stow. Les autres dossiers à plat
+(MangoWM, GTK, Noctalia, etc.) ne sont pas déployés comme paquets Stow par ce test.
 Ghostty et Fastfetch nécessitent aussi une validation native distincte. Voir le
 [guide de validation](validation.md) pour les outils absents et les limites.
 Le rendu et le comportement natif sous CachyOS restent à valider.

@@ -43,6 +43,38 @@ Les tests système remplacent les commandes par des faux outils et redirigent le
 écritures dans leurs fixtures. Les configurations personnelles ne servent pas de
 fixtures.
 
+## Scripts autonomes
+
+Les scripts 01 à 12 ne chargent plus d'auxiliaire depuis `scripts/`. Le bilan
+est intégré dans les scripts 01 à 11 ; les moteurs Python des scripts 04 et 12
+sont intégrés à leurs fichiers Bash. Python 3 reste requis pour les scripts 04, 07 et 12 ; le 07 utilise aussi un lecteur XML intégré.
+Les configurations `Dotfiles/` du script 04 restent séparées du code.
+
+Le vérificateur examine la syntaxe Bash et celle des blocs Python intégrés.
+`tests/test_standalone.py` vérifie l'aide de chaque script copié seul dans un
+dossier temporaire sans `scripts/`, ainsi que la cohérence des bilans intégrés.
+Les tests Zsh et Thunar utilisent directement les moteurs extraits des fichiers
+numérotés et conservent leurs fixtures isolées. Ils ne prouvent pas une
+installation ou une application réelle sous CachyOS.
+
+Vérification locale du 30 novembre 2026 après amélioration des douze scripts :
+les syntaxes Bash, les trois blocs Python intégrés et les contrôles documentaires
+réussissent. La suite complète examine 217 tests sans échec ; un test est ignoré
+faute de GNU Stow. Les anciens échecs des tests de dotfiles ont été corrigés
+sans changer les configurations personnelles : distinction des paquets Stow et
+des dossiers à plat, lecture des directives globales Foot et liens du document
+Micro d’origine amont.
+
+Les nouveaux scénarios couvrent les confirmations et refus avant écriture,
+les signatures invalides du dépôt externe, les interruptions de purge, les
+conflits NAT, les choix indépendants des disques, les avertissements persistants
+et les compléments Thunar facultatifs. Les commandes système sont simulées,
+et les fichiers écrits restent dans des dossiers temporaires isolés.
+Les tests ne valident pas les opérations natives GPG/Pacman/libvirt, les ACL et
+attributs ext4, les services réels ou la session graphique MangoWM/Noctalia.
+
+Les résultats datés ci-dessous décrivent les états antérieurs du dépôt.
+
 ## Vérification documentaire du 17 novembre 2026
 
 La documentation utilise désormais un seul `README.md` à la racine. Les guides
@@ -59,7 +91,7 @@ ni configuration sur CachyOS. Aucune application système n'a été lancée.
 
 ## Bilans communs du 17 novembre 2026
 
-Les onze scripts utilisent `scripts/bilan.sh`. Ce module affiche le bilan sur
+À cette date, les onze scripts utilisaient `scripts/bilan.sh`. Ce module affichait le bilan sur
 la sortie d'erreur, sans créer de rapport supplémentaire. Les nettoyages et
 retours arrière des scripts sont exécutés avant le bilan final. L'aide et les
 listes réussies conservent leurs sorties sans ajout. Le vérificateur contrôle

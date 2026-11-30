@@ -106,3 +106,12 @@ Aucune migration native ni connexion réelle n'a été testée ici.
 Références : [état de firewalld](https://firewalld.org/documentation/howto/get-firewalld-state.html),
 [configurations active et permanente](https://firewalld.org/documentation/configuration/runtime-versus-permanent.html),
 [commandes et codes de retour](https://firewalld.org/documentation/man-pages/firewall-cmd.html).
+
+## Installation d’une interface graphique
+
+L’installation facultative de Gufw ou Firewall Config vérifie les dépôts stables
+et épingle le paquet au dépôt résolu. Le plan annonce la mise à jour complète
+`pacman -Syu --needed`, avec les confirmations natives de Pacman. La provenance
+et la configuration effective sont relues après accord. Un inventaire privé
+avant/après est conservé ; il ne restaure pas une mise à jour système.
+Un verrou empêche deux applications simultanées de ce script.

@@ -10,7 +10,9 @@ import tempfile
 import unittest
 
 DOTFILES = Path(__file__).resolve().parents[1] / 'Dotfiles'
-PACKAGES = tuple(sorted(path.name for path in DOTFILES.iterdir() if path.is_dir()))
+# Les réglages à plat MangoWM/GTK/etc. ne sont pas des paquets Stow.
+PACKAGES = tuple(sorted(path.name for path in DOTFILES.iterdir()
+                        if path.is_dir() and ((path / '.config').is_dir() or (path / '.zshrc').is_file())))
 ZSH = shutil.which('zsh')
 STOW = shutil.which('stow')
 RUBY = shutil.which('ruby')
@@ -56,7 +58,7 @@ class DotfilesTests(unittest.TestCase):
     def test_packages_do_not_conflict_or_contain_runtime_data(self):
         self.assertEqual(set(PACKAGES), {
             'zsh', 'starship', 'yazi', 'btop', 'tealdeer', 'bat', 'fzf', 'zoxide',
-            'eza', 'ripgrep', 'fd', 'delta', 'lazygit', 'kitty', 'foot', 'ghostty', 'fastfetch'})
+            'eza', 'ripgrep', 'fd', 'delta', 'lazygit', 'kitty', 'foot', 'ghostty', 'fastfetch', 'alacritty'})
         targets = set()
         for package, file, relative in package_files():
             with self.subTest(package=package, file=str(relative)):
@@ -102,8 +104,10 @@ class DotfilesTests(unittest.TestCase):
         kitty = (DOTFILES / 'kitty/.config/kitty/kitty.conf').read_text()
         self.assertIn('font_family JetBrainsMono Nerd Font', kitty)
         foot = configparser.ConfigParser()
-        foot.read(DOTFILES / 'foot/.config/foot/foot.ini')
-        self.assertEqual(foot['main']['font'], 'JetBrainsMono Nerd Font:size=11')
+        # Foot accepte des directives globales avant [main], contrairement à INI.
+        foot.read_string('[global]\n' + (DOTFILES / 'foot/.config/foot/foot.ini').read_text())
+        self.assertRegex(foot['main']['font'], r'^JetBrainsMono Nerd Font:size=[1-9][0-9]*(?:,|$)')
+        self.assertIn('include', foot['global'])
 
     @unittest.skipUnless(GIT, 'Git absent')
     def test_delta_git_configuration_is_parseable_and_contains_no_identity(self):

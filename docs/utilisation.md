@@ -7,8 +7,10 @@ Toutes les commandes partent de la racine du dépôt, depuis le compte concerné
 sur CachyOS. Dans Fish, Bash ou Zsh, conserver `bash` et les guillemets autour
 du nom du fichier. Les exemples d'application ci-dessous changent réellement
 la machine : les utiliser seulement une fois le plan examiné et l'action voulue.
-Conserver le dossier `scripts/` avec les scripts numérotés : ils utilisent
-maintenant son module commun `bilan.sh` pour leur affichage final.
+Les scripts 01 à 12 contiennent leur code et ne chargent aucun auxiliaire du
+dossier `scripts/`. Les scripts 04, 07 et 12 conservent du Python intégré :
+Python 3 doit être disponible. Le script 04 nécessite aussi les configurations
+`Dotfiles/` à côté de lui ; avec Stow, conserver ce dossier à un chemin stable.
 
 ## Commandes à retenir
 
@@ -29,7 +31,7 @@ l’aperçu à l’application.
 | --- | --- |
 | `--help` | Afficher l'aide du script ; aucun lancement réel. |
 | `--list` | Consulter un catalogue, uniquement sur les scripts 05, 06, 09 et 11. Sur le script 09, c'est l'état local des applications. |
-| `--dry-run` | Lire l'état disponible et présenter le plan, sur tous les scripts sauf le 08. N'installe pas les outils manquants. |
+| `--dry-run` | Lire l'état disponible et présenter le plan, sur les douze scripts. N'installe pas les outils manquants. |
 | Application | Dépend du script : retrait de `--dry-run`, `--apply` ou `--install`. Voir chaque exemple ci-dessous. |
 
 Un aperçu ne réserve pas l'état du système et ne garantit pas la réussite de
@@ -39,7 +41,7 @@ Les aides et listes des scripts 05, 06 et 11 peuvent se consulter hors CachyOS.
 
 ## Lire le bilan final
 
-Les onze scripts affichent un même bloc **Bilan de l’opération** à la fin d'une
+Les douze scripts affichent un bloc **Bilan de l’opération** à la fin d'une
 opération ou d'une simulation. Il reprend le résultat, le code de sortie, les
 actions confirmées, les éléments inchangés ou ignorés, les erreurs et les chemins
 de suivi disponibles. Les vérifications restant à faire sont indiquées lorsque
@@ -142,7 +144,7 @@ Application de la valeur examinée :
 sudo bash "03 - pacman_settings.sh" --value 5
 ```
 
-La valeur explicite est appliquée sans seconde confirmation. Le script modifie
+La valeur explicite est présentée puis confirmée avant toute écriture. Le script modifie
 `/etc/pacman.conf`, conserve une sauvegarde et affiche son chemin. Les valeurs
 vont de 0 à 20 ; `0` désactive la directive locale et exige une valeur effective
 de 1. [Valeurs, contrôles et restauration](pacman-settings.md).
@@ -226,24 +228,24 @@ accord séparé. [Prérequis KVM, sauvegardes et vérification d'une VM](qemu.md
 
 ## 08 · Dépôt master-archrepo
 
-Ce script n'a pas de simulation. Commencer par son aide et son guide :
+Commencer par l’aide et l’aperçu local avec une empreinte vérifiée :
 
 ```bash
 bash "08 - install-master-archrepo.sh" --help
+bash "08 - install-master-archrepo.sh" --dry-run EMPREINTE_VERIFIEE
 ```
 
-Pour ajouter volontairement le dépôt, obtenir l'empreinte primaire complète par
-un canal de confiance distinct, puis remplacer le texte d'exemple :
+Pour ajouter volontairement le dépôt, obtenir l’empreinte primaire complète par
+un canal de confiance distinct, puis remplacer le texte d’exemple :
 
 ```bash
-sudo bash "08 - install-master-archrepo.sh" EMPREINTE_VERIFIEE
+sudo bash "08 - install-master-archrepo.sh" --apply EMPREINTE_VERIFIEE
 ```
 
-**Cette commande agit sans confirmation intégrée.** Elle télécharge la clé et
-la base signée, modifie le trousseau Pacman et peut remplacer `pacman.conf`.
-L'installation des applications reste séparée. Les scripts 05 et 11 refusent
-l'exécution tant que ce dépôt tiers est activé.
-[Vérifier l'empreinte et comprendre le retrait](master-archrepo.md).
+La saisie d’`APPLIQUER` précède les écritures et téléchargements. La sauvegarde
+privée conserve la configuration et le trousseau avant import, ainsi que les
+instructions de récupération. L’installation des applications reste séparée.
+[Vérifier l’empreinte et comprendre le retrait](master-archrepo.md).
 
 ## 09 · Désinstaller des applications
 
@@ -260,7 +262,7 @@ ou lancer `--apply` seul pour refaire la sélection. Le script exige la saisie
 de `PURGER`, sauvegarde les éléments prévus puis désinstalle les applications
 et met de côté les configurations ciblées. Fermer les applications avant cela.
 Les données et caches restent hors de cette purge.
-[Sélection Pacman/Flatpak, sauvegardes et réinstallation](purge-applications.md).
+[Sélection des paquets Pacman, sauvegardes et réinstallation](purge-applications.md).
 
 ## 10 · Quatre disques secondaires
 
@@ -272,9 +274,10 @@ bash "10 - disk_setup.sh" --dry-run
 ```
 
 Pour poursuivre volontairement, lancer sans option depuis le compte normal.
-Le menu propose l'élévation avec sudo, puis exige `APPLIQUER` après les contrôles.
-Les volumes doivent être démontés et les données sauvegardées. Le script change
-la propriété de tout leur contenu, leurs labels et le montage dans `/etc/fstab`.
+Le menu propose sudo, puis des choix séparés pour les labels, les montages et
+les propriétaires, tous refusés par défaut. `APPLIQUER` confirme les opérations
+sélectionnées. Les volumes doivent être démontés et les données sauvegardées.
+Le changement récursif de propriétaire est facultatif.
 Le relevé des métadonnées ne remplace pas une sauvegarde des volumes.
 [UUID, effets et retour arrière](disk-setup.md).
 
@@ -297,3 +300,21 @@ noms auprès de l'AUR, puis demande d'examiner chaque paquet avec la revue Paru.
 Lire aussi les recettes des dépendances. Une installation interrompue peut
 laisser des paquets présents ; une revue ne garantit pas leur sécurité.
 [Contrôles AUR, suivi et retour arrière](aur-install.md).
+
+## 12 · Thunar par défaut, Dolphin conservé
+
+Depuis la session MangoWM du compte concerné, examiner le plan sans écriture :
+
+```bash
+bash "12 - thunar_default.sh" --dry-run
+```
+
+Pour appliquer après examen, utiliser `--apply`. Le script demande `INSTALLER`
+si des paquets manquent, puis `CONFIGURER` pour les réglages. L’installation
+éventuelle utilise sudo et une mise à jour complète Pacman. Sans paquet manquant,
+seules les configurations personnelles sont adaptées, sans sudo.
+
+Dolphin et `cachyos-mango-noctalia` restent installés. Les fichiers concernés
+sont sauvegardés ; avec Stow, leurs cibles réelles sont adaptées sans remplacer
+les liens. Recharger MangoWM et vérifier ensuite l’ouverture des dossiers.
+[Prérequis, effets, sauvegardes et retour arrière](thunar-default.md).
